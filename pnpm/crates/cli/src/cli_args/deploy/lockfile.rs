@@ -42,6 +42,7 @@ use pnpm_lockfile::{
 use pnpm_package_manifest::{
     DependencyGroup,
     PackageManifest,
+    remove_injected_markers,
 };
 use pnpm_tool_protocol::is_tool_specifier;
 use pnpm_workspace::Project;
@@ -135,8 +136,13 @@ pub(super) fn create_deploy_files(
         &deploy_peer_edges(lockfile, config, dependency_groups, &ctx)?,
     )?;
 
-    let manifest =
+    let mut manifest =
         deploy_manifest(&selected.project.manifest, &target_snapshot, &declared_dependencies);
+    // The source lockfile was written without the markers, and the deploy
+    // install checks this manifest against a copy of it.
+    if config.ignore_injected_markers {
+        remove_injected_markers(&mut manifest);
+    }
 
     finish_deploy_files(lockfile, config, &ctx, manifest, deploy_lockfile)
 }

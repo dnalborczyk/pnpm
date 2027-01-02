@@ -71,6 +71,10 @@ pub use structured_validation::{
     validate_nested_setting,
     validate_structured_setting,
 };
+pub use workspace_section::{
+    WorkspaceSectionEffects,
+    WorkspaceSectionSettings,
+};
 
 use crate::{
     Config,
@@ -501,6 +505,7 @@ mod init_section;
 mod lockfile_section;
 mod release_policies;
 mod virtual_store_settings;
+mod workspace_section;
 
 mod resolved;
 

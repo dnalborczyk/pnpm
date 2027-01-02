@@ -176,6 +176,8 @@ pub use workspace_yaml::{
     UpdateSettings,
     WORKSPACE_MANIFEST_FILENAME,
     WorkspaceKeyIssues,
+    WorkspaceSectionEffects,
+    WorkspaceSectionSettings,
     WorkspaceSettings,
     YamlConfigTarget,
     decided_allow_builds,

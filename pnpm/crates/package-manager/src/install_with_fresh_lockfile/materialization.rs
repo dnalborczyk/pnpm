@@ -132,9 +132,10 @@ pub(super) fn finish_resolved_install<'a, Reporter: self::Reporter + 'static>(
                 resources: MaterializationResources {
                     tarball_mem_cache: owned.fetching.tarball_mem_cache,
                     lockfile_specifier_manifests:
-                        manifest_transforms::apply_overrides_to_specifier_manifests(
+                        manifest_transforms::transform_specifier_manifests(
                             owned.projects.lockfile_specifier_manifests,
                             resolved.overrides.versions_overrider.as_deref(),
+                            install.drivers.config,
                         ),
                     catalogs: owned.projects.catalogs,
                     node_version: owned.node_version,

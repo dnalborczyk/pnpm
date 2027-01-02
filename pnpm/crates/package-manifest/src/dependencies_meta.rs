@@ -8,6 +8,7 @@ use serde_json::{
 };
 
 const DEPENDENCIES_META: &str = "dependenciesMeta";
+const INJECTED: &str = "injected";
 
 impl PackageManifest {
     /// Set `dependenciesMeta.<name>.tool` to `true`, keeping the other flags
@@ -68,6 +69,53 @@ impl PackageManifest {
             manifest.shift_remove(DEPENDENCIES_META);
         }
     }
+}
+
+/// Whether a `dependenciesMeta` entry of `manifest` sets `injected`.
+#[must_use]
+pub fn has_injected_markers(manifest: &Value) -> bool {
+    manifest
+        .get(DEPENDENCIES_META)
+        .and_then(Value::as_object)
+        .into_iter()
+        .flat_map(Map::values)
+        .any(is_marked_injected)
+}
+
+fn is_marked_injected(entry: &Value) -> bool {
+    entry.get(INJECTED) == Some(&Value::Bool(true))
+}
+
+/// Remove every `dependenciesMeta.<name>.injected` that is `true` from
+/// `manifest`, keeping the other flags. What is left empty by it goes too.
+/// A manifest without [`has_injected_markers`] stays as it is.
+pub fn remove_injected_markers(manifest: &mut Value) {
+    if !has_injected_markers(manifest) {
+        return;
+    }
+    let Some(manifest) = manifest.as_object_mut() else { return };
+    let Some(meta) = manifest.get_mut(DEPENDENCIES_META).and_then(Value::as_object_mut) else {
+        return;
+    };
+    remove_injected_flags(meta);
+    if meta.is_empty() {
+        manifest.shift_remove(DEPENDENCIES_META);
+    }
+}
+
+/// [`remove_injected_markers`] for a `dependenciesMeta` value on its own.
+pub fn remove_injected_flags(meta: &mut Map<String, Value>) {
+    meta.retain(|_, entry| {
+        if !is_marked_injected(entry) {
+            return true;
+        }
+        entry
+            .as_object_mut()
+            .is_some_and(|flags| {
+                flags.shift_remove(INJECTED);
+                !flags.is_empty()
+            })
+    });
 }
 
 #[cfg(test)]

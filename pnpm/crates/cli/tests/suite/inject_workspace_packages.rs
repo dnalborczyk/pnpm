@@ -10,6 +10,7 @@
 //! flag flipped re-resolves.
 
 mod catalogs;
+mod copy_local_deps;
 mod edited_manifest;
 mod hardlink_refresh;
 mod outside_publish_directory;

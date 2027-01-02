@@ -25,6 +25,10 @@ use super::{
     registries::RegistryEntry,
     release_policies::FetchSettings,
     virtual_store_settings::VirtualStoreSetting,
+    workspace_section::{
+        WorkspaceSectionEffects,
+        WorkspaceSectionSettings,
+    },
 };
 use crate::{
     AuditConfig,
@@ -330,6 +334,7 @@ pub struct WorkspaceSettings {
     pub side_effects_cache_readonly: Option<bool>,
     pub fetch: Option<FetchSettings>,
     pub virtual_store: Option<VirtualStoreSetting>,
+    pub workspace: Option<WorkspaceSectionSettings>,
     pub fetch_retries: Option<u32>,
     pub fetch_retry_factor: Option<u32>,
     pub fetch_retry_mintimeout: Option<u64>,
@@ -867,6 +872,11 @@ pub struct WorkspaceSettings {
     /// `pipelineBase` from `pnpm-workspace.yaml`: the git ref
     /// `pnpm pipeline` resolves its affected-selection merge base against.
     pub pipeline_base: Option<String>,
+
+    /// What the `workspace` section left behind when it was flattened. Not a
+    /// setting.
+    #[serde(skip)]
+    pub workspace_effects: WorkspaceSectionEffects,
 
     /// The problem keys [`Self::collect_key_issues`] found in the file this
     /// was parsed from. Not a setting: carried here so the CLI can report

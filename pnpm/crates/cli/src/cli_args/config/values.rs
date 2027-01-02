@@ -7,6 +7,7 @@ use pnpm_config::{
     Config,
     DEFAULT_JSR_REGISTRY,
     GLOBAL_CONFIG_YAML_FILENAME,
+    WorkspaceSectionSettings,
     config_types,
     naming_cases,
     property_path,
@@ -160,7 +161,9 @@ pub(super) fn config_get(
     let is_scoped = key.starts_with('@');
     let value = match lookup_config(config, key, is_scoped) {
         Some(value) => value,
-        None if is_property_path(key) => lookup_by_property_path(config, key)?,
+        None if is_property_path(key) || key == "workspace" => {
+            lookup_by_property_path(config, key)?
+        }
         None => Value::Null,
     };
     Ok(display_config(&value, flags.json))
@@ -323,6 +326,16 @@ fn lookup_by_property_path(config: &Config, property_path: &str) -> Result<Value
         let section = grouped_lockfile_section(&record);
         record.insert("lockfile".to_string(), section);
     }
+    if let [Segment::Key(root), ..] = &segments[..]
+        && root == "workspace"
+    {
+        let section = if segments.len() > 2 {
+            expanded_workspace_section(config)
+        } else {
+            workspace_section(config)
+        };
+        record.insert("workspace".to_string(), section);
+    }
     let record = Value::Object(record);
     if segments.is_empty() {
         return Ok(record);
@@ -330,6 +343,22 @@ fn lookup_by_property_path(config: &Config, property_path: &str) -> Result<Value
     Ok(property_path::get_object_value_by_property_path(&record, &segments)
         .cloned()
         .unwrap_or(Value::Null))
+}
+
+/// The resolved `workspace` section.
+fn workspace_section(config: &Config) -> Value {
+    let section = WorkspaceSectionSettings::from_resolved(config);
+    serde_json::to_value(section).expect("the section serializes to JSON")
+}
+
+/// [`workspace_section`] with `localResolution` in its object form, for a path
+/// that names a field of it.
+fn expanded_workspace_section(config: &Config) -> Value {
+    let mut section = workspace_section(config);
+    if let Some(mode @ Value::String(_)) = section.get_mut("localResolution") {
+        *mode = serde_json::json!({ "mode": mode, "transitive": false });
+    }
+    section
 }
 
 /// The `lockfile` section of `record`, with the fields the record holds as

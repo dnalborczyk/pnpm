@@ -1,6 +1,7 @@
 use super::{
     overlay_some,
     settings::WorkspaceSettings,
+    workspace_section::WorkspaceSectionEffects,
 };
 use crate::InitType;
 use serde::{
@@ -46,18 +47,26 @@ pub struct InitAuthorSettings {
 
 impl WorkspaceSettings {
     /// Expand the grouped settings a hook changed into their flat settings, so
-    /// that each one can be checked against the command line on its own.
-    pub fn expand_grouped_settings_delta(delta: &mut Value) -> serde_json::Result<()> {
+    /// that each one can be checked against the command line on its own. Returns
+    /// what the `workspace` section decides beyond its flat settings.
+    pub fn expand_grouped_settings_delta(
+        delta: &mut Value,
+    ) -> serde_json::Result<WorkspaceSectionEffects> {
         Self::expand_release_policy_delta(delta)?;
-        let Some(map) = delta.as_object_mut() else { return Ok(()) };
+        let Some(map) = delta.as_object_mut() else {
+            return Ok(WorkspaceSectionEffects::default());
+        };
         Self::expand_virtual_store_delta(map)?;
+        let workspace_effects = Self::expand_workspace_section_delta(map)?;
         Self::expand_lockfile_delta(map)?;
-        Self::expand_init_delta(map)
+        Self::expand_init_delta(map)?;
+        Ok(workspace_effects)
     }
 
     pub(crate) fn flatten_grouped_settings(&mut self) {
         self.flatten_release_policies();
         self.flatten_virtual_store();
+        self.flatten_workspace_section();
         self.flatten_lockfile();
         self.flatten_init();
     }

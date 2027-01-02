@@ -13,6 +13,7 @@ use pnpm_config::{
     GetHomeDir,
     LinkProbe,
     NodePackageMapMode,
+    WorkspaceSectionEffects,
     default_state_dir,
     resolve_child_concurrency,
 };
@@ -146,6 +147,12 @@ impl ConfigOverrides {
         self.apply_scope_override(config);
         record_overrides!(self, config, ignore_scripts => "ignoreScripts");
         record_overrides!(self, config, inject_workspace_packages => "injectWorkspacePackages");
+        WorkspaceSectionEffects::of_flat_settings(|key| match key {
+            "injectWorkspacePackages" => self.inject_workspace_packages.is_some(),
+            "ignoreWorkspaceRootCheck" => self.ignore_workspace_root_check.is_some(),
+            _ => false,
+        })
+        .apply_to(config);
         self.apply_socket_and_release_age_overrides(config);
         self.apply_linker_and_run_overrides(config);
         self.apply_trust_and_cache_overrides(config);

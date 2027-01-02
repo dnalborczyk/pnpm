@@ -28,7 +28,11 @@ use pnpm_matcher::{
     create_matcher,
 };
 use pnpm_package_extensions::DependencyManifestExtensions;
-use pnpm_package_manifest::PackageManifest;
+use pnpm_package_manifest::{
+    PackageManifest,
+    has_injected_markers,
+    remove_injected_markers,
+};
 use pnpm_resolving_deps_resolver::{
     DependencyOverrider,
     ManifestHook,
@@ -132,12 +136,19 @@ pub(crate) fn effective_importer_manifest(
 /// from, rewritten through `pnpm.overrides` the way the resolve's own
 /// manifests are. The frozen-lockfile gate applies the same overrides to
 /// what is on disk before comparing, so specifiers left as declared would
-/// fail the very lockfile that wrote them.
-pub(super) fn apply_overrides_to_specifier_manifests(
+/// fail the very lockfile that wrote them. The gate does not see ignored
+/// `injected` markers either.
+pub(super) fn transform_specifier_manifests(
     manifests: Option<BTreeMap<String, PackageManifest>>,
     overrider: Option<&VersionsOverrider>,
+    config: &Config,
 ) -> Option<BTreeMap<String, PackageManifest>> {
     let mut manifests = manifests?;
+    if config.ignore_injected_markers {
+        for manifest in manifests.values_mut() {
+            remove_injected_markers(manifest.value_mut());
+        }
+    }
     if let Some(overrider) = overrider.filter(|overrider| !overrider.is_empty()) {
         for manifest in manifests.values_mut() {
             let manifest_dir = manifest
@@ -184,6 +195,7 @@ pub fn dependency_manifest_hooks(
 struct ImporterTransforms {
     dependency_extensions: Arc<DependencyManifestExtensions>,
     versions_overrider: Option<Arc<VersionsOverrider>>,
+    ignore_injected_markers: bool,
     deploy_manifest_hook: bool,
     ignored_optional_matcher: Matcher,
 }
@@ -220,6 +232,7 @@ impl ImporterTransforms {
         Ok(Self {
             dependency_extensions: Arc::new(DependencyManifestExtensions::from_config(config)?),
             versions_overrider: versions_overrider.filter(|overrider| !overrider.is_empty()),
+            ignore_injected_markers: config.ignore_injected_markers,
             deploy_manifest_hook,
             ignored_optional_matcher: create_matcher(
                 config.ignored_optional_dependencies.as_deref().unwrap_or_default(),
@@ -239,7 +252,12 @@ impl ImporterTransforms {
         &self,
         importer_manifests: &BTreeMap<String, &PackageManifest>,
     ) -> BTreeMap<String, PackageManifest> {
-        if !self.is_active() {
+        let removes_markers = self.ignore_injected_markers
+            && importer_manifests
+                .values()
+                .map(|manifest| manifest.value())
+                .any(has_injected_markers);
+        if !self.is_active() && !removes_markers {
             return BTreeMap::new();
         }
         // Every importer's transform is independent (a clone of its own
@@ -271,8 +289,8 @@ impl ImporterTransforms {
             })
     }
 
-    /// The deploy hook, the overrides and the `ignoredOptionalDependencies`
-    /// removal, in that order.
+    /// The removal of `injected` markers, the deploy hook, the overrides and
+    /// the `ignoredOptionalDependencies` removal, in that order.
     fn into_overrides_hook(self) -> Option<ManifestHook> {
         let overrides_hook: Option<ManifestHook> = self.versions_overrider.map(|overrider| {
             Arc::new(move |manifest| overrider.apply_to_arc(manifest, None)) as ManifestHook
@@ -290,7 +308,15 @@ impl ImporterTransforms {
                 manifest
             }) as ManifestHook
         });
-        [deploy_manifest_hook, overrides_hook, ignored_optional_hook]
+        let injected_markers_hook = self.ignore_injected_markers.then(|| {
+            Arc::new(|mut manifest: Arc<Value>| {
+                if has_injected_markers(&manifest) {
+                    remove_injected_markers(Arc::make_mut(&mut manifest));
+                }
+                manifest
+            }) as ManifestHook
+        });
+        [injected_markers_hook, deploy_manifest_hook, overrides_hook, ignored_optional_hook]
             .into_iter()
             .fold(None, compose_manifest_hooks)
     }
@@ -311,6 +337,9 @@ fn transform_importer_manifest(
     let mut cloned = manifest.clone();
     if let Some(extender) = transforms.dependency_extensions.configured() {
         extender.apply(cloned.value_mut());
+    }
+    if transforms.ignore_injected_markers {
+        remove_injected_markers(cloned.value_mut());
     }
     if transforms.deploy_manifest_hook {
         apply_deploy_manifest_hook(cloned.value_mut());

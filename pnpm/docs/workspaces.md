@@ -209,6 +209,117 @@ Here are a few of the most popular open source projects that use the workspace f
 
 ## Configuration
 
+### workspace
+
+* Default: **unset**
+* Type: **Object**
+
+Groups the settings that decide how the projects of a workspace work together:
+
+```yaml title="pnpm-workspace.yaml"
+workspace:
+  localResolution: prefer
+  cycles: error
+  addToRoot: warn
+  copyLocalDeps: when-peers-differ
+  syncCopiedDepsAfterScripts:
+    - build
+```
+
+| Field | Flat settings |
+| --- | --- |
+| [`localResolution`](#workspacelocalresolution) | [`linkWorkspacePackages`](#linkworkspacepackages), [`preferWorkspacePackages`](#preferworkspacepackages) |
+| [`cycles`](#workspacecycles) | [`ignoreWorkspaceCycles`](#ignoreworkspacecycles), [`disallowWorkspaceCycles`](#disallowworkspacecycles) |
+| [`addToRoot`](#workspaceaddtoroot) | [`ignoreWorkspaceRootCheck`](#ignoreworkspacerootcheck) |
+| [`copyLocalDeps`](#workspacecopylocaldeps) | [`injectWorkspacePackages`](#injectworkspacepackages), [`dedupeInjectedDeps`](#dedupeinjecteddeps) |
+| [`syncCopiedDepsAfterScripts`](#workspacesynccopieddepsafterscripts) | [`syncInjectedDepsAfterScripts`](#syncinjecteddepsafterscripts) |
+
+Each field takes precedence over its flat settings in the same file. If you use included files, keep both spellings of a setting in the same file.
+
+Keep the flat settings until every contributor and CI job uses a pnpm version that supports `workspace`. Older versions ignore it.
+
+pnpm does not read `workspace` from environment variables. Use the variable of the flat setting, such as `PNPM_CONFIG_LINK_WORKSPACE_PACKAGES`.
+
+### workspace.localResolution
+
+* Default: **explicit**
+* Type: **explicit**, **implicit**, **prefer**, **Object**
+
+Decides when a dependency declared with a plain version or range, such as `^1.0.0`, resolves to a workspace package. A [`workspace:`](#workspace-protocol-workspace) range always does.
+
+* **explicit** - never. pnpm installs the dependency from the registry.
+* **implicit** - when the version of the workspace package satisfies the range and is not lower than the version pnpm would install from the registry.
+* **prefer** - whenever the version of the workspace package satisfies the range, even if it is lower.
+
+For example, a project depends on `foo@^1.0.0`, the workspace has `foo@1.0.0`, and pnpm would install `foo@1.2.0` from the registry. With `implicit`, pnpm installs `1.2.0`. With `prefer`, it uses the workspace package.
+
+This applies to the dependencies that your projects declare. To apply it to the dependencies of dependencies too, use the object form:
+
+```yaml title="pnpm-workspace.yaml"
+workspace:
+  localResolution:
+    mode: prefer
+    transitive: true
+```
+
+`transitive: true` requires `mode: implicit` or `mode: prefer`.
+
+To replace the flat settings, use:
+
+| `linkWorkspacePackages` | `preferWorkspacePackages` | `localResolution` |
+| --- | --- | --- |
+| `false` | any | `explicit` |
+| `true` | `false` | `implicit` |
+| `true` | `true` | `prefer` |
+| `deep` | `false` | `{mode: implicit, transitive: true}` |
+| `deep` | `true` | `{mode: prefer, transitive: true}` |
+
+### workspace.cycles
+
+* Default: **warn**
+* Type: **warn**, **ignore**, **error**
+
+Decides what happens when workspace projects depend on each other in a cycle.
+
+* **warn** - an install prints a warning.
+* **ignore** - an install prints nothing. A recursive run whose tasks form a cycle prints a warning instead of failing with `ERR_PNPM_TASK_CYCLE`, and those tasks run in no guaranteed order.
+* **error** - an install fails.
+
+### workspace.addToRoot
+
+* Default: **error**
+* Type: **error**, **warn**, **allow**
+
+Decides what `pnpm add` does in the workspace root when [`packages`](./settings.md#packages) lists more than one pattern. With a single pattern, pnpm adds the dependency without a warning, whatever the value. With `-w` (`--workspace-root`), pnpm always adds the dependency without a warning.
+
+* **error** - the command fails and suggests `-w`.
+* **warn** - pnpm prints a warning and adds the dependency.
+* **allow** - pnpm adds the dependency.
+
+With `warn`, the command still fails in a directory that matches the workspace patterns but has no `package.json`.
+
+### workspace.copyLocalDeps
+
+* Default: **undefined**
+* Type: **never**, **when-peers-differ**, **always**
+
+Decides whether a dependency on a workspace package is a hard-linked copy of the project or a symlink to it. A copy can resolve its peer dependencies to different versions in each project that depends on it. To choose which dependencies use workspace packages in the first place, see [`localResolution`](#workspacelocalresolution).
+
+* **never** - always a symlink.
+* **when-peers-differ** - a copy if a peer dependency of the package resolves to a different version in the two projects, or only in the project that depends on it. Otherwise a symlink. With [`sharedWorkspaceLockfile: false`](#sharedworkspacelockfile), always a copy.
+* **always** - always a copy.
+
+When this field is set, pnpm ignores [`dependenciesMeta.*.injected`](./package_json.md#dependenciesmetainjected). When it is not set, pnpm copies the dependencies with that field as `when-peers-differ` does, and symlinks the rest.
+
+This field does not change dependencies that are declared by path. A `file:` dependency is always copied. A `link:` dependency or a plain path, such as `../lib`, is always a symlink. The copies use hard links where possible, as [`packageImportMethod`](./settings/node-modules.md#packageimportmethod) configures.
+
+### workspace.syncCopiedDepsAfterScripts
+
+* Default: **undefined**
+* Type: **String[]**
+
+Lists the scripts after which pnpm updates the copies that [`copyLocalDeps`](#workspacecopylocaldeps) creates. See [`syncInjectedDepsAfterScripts`](#syncinjecteddepsafterscripts) for details. Symlinked dependencies are always up to date.
+
 ### linkWorkspacePackages
 
 * Default: **false**

@@ -3,6 +3,10 @@
     reason = "a hook's change to an `extraEnv` variable has three states: outer `None` leaves it alone, inner `None` removes it"
 )]
 
+use self::execution_changes::{
+    apply_hook_execution_changes,
+    hook_execution_changes,
+};
 use super::config_delta;
 use crate::config_overrides::apply_store_dir_override;
 use miette::{
@@ -14,6 +18,7 @@ use pnpm_config::{
     Config,
     Host,
     TrustedSettings,
+    WorkspaceSectionEffects,
     WorkspaceSettings,
     default_state_dir,
     known_settings::is_known_setting_key,
@@ -21,20 +26,12 @@ use pnpm_config::{
 };
 use serde_json::Value;
 use std::{
-    collections::{
-        BTreeMap,
-        HashMap,
-    },
+    collections::BTreeMap,
     path::{
         Path,
         PathBuf,
     },
 };
-
-struct HookExecutionChanges {
-    changed_extra_bin_paths: Option<Vec<PathBuf>>,
-    changed_extra_env: Option<HashMap<String, String>>,
-}
 
 struct LockfileDirPathsBeforeHook {
     lockfile_dir: Option<PathBuf>,
@@ -70,27 +67,6 @@ impl NodePathRefresh {
     }
 }
 
-/// `extraBinPaths` / `extraEnv` aren't `WorkspaceSettings` fields, so
-/// `from_value(delta)` ignores them. The hook's values are pulled out
-/// first and assigned directly.
-fn hook_execution_changes(delta: &Value) -> Result<HookExecutionChanges> {
-    let changed_extra_bin_paths = delta
-        .get("extraBinPaths")
-        .cloned()
-        .map(serde_json::from_value::<Vec<PathBuf>>)
-        .transpose()
-        .into_diagnostic()
-        .wrap_err("the updateConfig hook produced an invalid extraBinPaths value")?;
-    let changed_extra_env = delta
-        .get("extraEnv")
-        .cloned()
-        .map(serde_json::from_value::<HashMap<String, String>>)
-        .transpose()
-        .into_diagnostic()
-        .wrap_err("the updateConfig hook produced an invalid extraEnv value")?;
-    Ok(HookExecutionChanges { changed_extra_bin_paths, changed_extra_env })
-}
-
 fn filter_hook_delta(config: &Config, mut delta: Value) -> Value {
     if let Some(delta) = delta.as_object_mut() {
         for key in super::HIDDEN_FROM_HOOKS {
@@ -112,20 +88,19 @@ fn is_set_on_the_command_line(config: &Config, key: &str) -> bool {
     config.cli_settings.contains(key) || config.cli_settings.contains(&camel_key)
 }
 
-fn apply_hook_execution_changes(
-    config: &mut Config,
-    changes: HookExecutionChanges,
-    script_shell_deleted: bool,
-) {
-    if script_shell_deleted {
-        config.script_shell = None;
-    }
-    if let Some(extra_bin_paths) = changes.changed_extra_bin_paths {
-        config.extra_bin_paths = extra_bin_paths;
-    }
-    if let Some(extra_env) = changes.changed_extra_env {
-        config.extra_env = extra_env;
-    }
+/// Expand the grouped settings of `delta` and drop what the command line set.
+fn expand_hook_delta(
+    config: &Config,
+    mut delta: Value,
+) -> Result<(Value, WorkspaceSectionEffects)> {
+    let workspace_effects = WorkspaceSettings::expand_grouped_settings_delta(&mut delta)
+        .into_diagnostic()
+        .wrap_err(
+            "invalid agePolicy, trustPolicy, lockfile, init, fetch, virtualStore, or workspace from updateConfig",
+        )?;
+    let cli_effects =
+        WorkspaceSectionEffects::of_flat_settings(|key| config.cli_settings.contains(key));
+    Ok((filter_hook_delta(config, delta), cli_effects.over(workspace_effects)))
 }
 
 /// Apply what the `updateConfig` hooks changed between `input` and their
@@ -136,13 +111,7 @@ pub(super) fn apply_hook_delta(
     current: &Value,
     base_dir: &Path,
 ) -> Result<()> {
-    let mut delta = config_delta(input, current);
-    WorkspaceSettings::expand_grouped_settings_delta(&mut delta)
-        .into_diagnostic()
-        .wrap_err(
-            "invalid agePolicy, trustPolicy, lockfile, init, fetch, or virtualStore from updateConfig",
-        )?;
-    let delta = filter_hook_delta(config, delta);
+    let (delta, workspace_effects) = expand_hook_delta(config, config_delta(input, current))?;
     let lockfile_dir_paths_before_hook =
         lockfile_dir_paths_before_hook(config, input, current, &delta, base_dir);
     // `config_delta` only walks keys present in the hook output, so a
@@ -163,6 +132,7 @@ pub(super) fn apply_hook_delta(
     record_explicit_setting_changes(config, &delta, &delta_settings);
     super::hook_added_overrides::record_hook_added_overrides(config, input, &delta);
     delta_settings.apply_to(config, base_dir);
+    workspace_effects.apply_to(config);
     config.apply_cli_registries();
     apply_hook_execution_changes(config, execution_changes, script_shell_deleted);
     restore_defaults_of_nulled_settings(config, &delta, base_dir);
@@ -488,5 +458,6 @@ fn apply_hook_store_dir(
     Ok(())
 }
 
+mod execution_changes;
 #[cfg(test)]
 mod tests;

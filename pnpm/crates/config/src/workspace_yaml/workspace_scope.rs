@@ -48,6 +48,7 @@ define_workspace_only_groups! {
         pipeline_base,
         enable_pre_post_scripts,
         workspace_concurrency,
+        workspace,
         include_workspace_root,
         fail_if_no_match,
         ignore_workspace_cycles,
@@ -208,6 +209,7 @@ impl WorkspaceSettings {
         self.clear_workspace_layout_fields();
         self.clear_workspace_resolution_fields();
         self.clear_workspace_hooks_fields();
+        self.workspace_effects = super::workspace_section::WorkspaceSectionEffects::default();
         self.unused_patch_policy = None;
         self.unused_patch_policies = None;
         self.patch_fixes = None;

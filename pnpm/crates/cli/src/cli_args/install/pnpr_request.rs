@@ -27,13 +27,17 @@ use miette::{
 };
 use pnpm_catalogs_config::get_catalogs_from_workspace_manifest;
 use pnpm_catalogs_types::Catalogs;
+use pnpm_config::Config;
 use pnpm_lockfile::{
     Lockfile,
     LockfileResolution,
 };
 use pnpm_lockfile_verification::ExoticSubdepsPolicy;
 use pnpm_network::normalize_registry_url;
-use pnpm_package_manifest::DependencyGroup;
+use pnpm_package_manifest::{
+    DependencyGroup,
+    remove_injected_flags,
+};
 use pnpm_pnpr_client::{
     PublishConfig,
     ResolveProject,
@@ -229,6 +233,7 @@ pub(super) fn pnpr_catalogs(state: &State) -> miette::Result<Option<Catalogs>> {
 fn resolve_project(
     dir: String,
     manifest: &pnpm_package_manifest::PackageManifest,
+    config: &Config,
 ) -> ResolveProject {
     ResolveProject {
         dir,
@@ -259,13 +264,25 @@ fn resolve_project(
             .dependencies([DependencyGroup::Peer])
             .map(|(name, spec)| (name.to_string(), spec.to_string()))
             .collect(),
-        dependencies_meta: manifest
-            .value()
-            .get("dependenciesMeta")
-            .and_then(serde_json::Value::as_object)
-            .filter(|meta| !meta.is_empty())
-            .cloned(),
+        dependencies_meta: dependencies_meta(manifest, config),
     }
+}
+
+/// The manifest's `dependenciesMeta`, without the `injected` markers a local
+/// resolution would ignore.
+pub(super) fn dependencies_meta(
+    manifest: &pnpm_package_manifest::PackageManifest,
+    config: &Config,
+) -> Option<serde_json::Map<String, serde_json::Value>> {
+    let mut meta = manifest
+        .value()
+        .get("dependenciesMeta")?
+        .as_object()?
+        .clone();
+    if config.ignore_injected_markers {
+        remove_injected_flags(&mut meta);
+    }
+    (!meta.is_empty()).then_some(meta)
 }
 
 /// The manifest's `publishConfig` link target, or `None` when the project only
@@ -290,6 +307,7 @@ pub(super) fn resolve_projects_for_pnpr(
         return Ok(resolve_workspace_projects(
             state.config.lockfile_dir_for(&selection.workspace_root),
             &selection.projects,
+            state.config,
         ));
     }
     if use_state_lockfile
@@ -300,14 +318,16 @@ pub(super) fn resolve_projects_for_pnpr(
         return Ok(resolve_workspace_projects(
             state.config.lockfile_dir_for(workspace_root),
             &projects,
+            state.config,
         ));
     }
-    Ok(vec![resolve_project(".".to_string(), &state.manifest)])
+    Ok(vec![resolve_project(".".to_string(), &state.manifest, state.config)])
 }
 
 fn resolve_workspace_projects(
     workspace_root: &std::path::Path,
     projects: &[pnpm_workspace::Project],
+    config: &Config,
 ) -> Vec<ResolveProject> {
     projects
         .iter()
@@ -315,6 +335,7 @@ fn resolve_workspace_projects(
             resolve_project(
                 pnpm_workspace::importer_id_from_root_dir(workspace_root, &project.root_dir),
                 &project.manifest,
+                config,
             )
         })
         .collect()

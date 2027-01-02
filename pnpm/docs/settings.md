@@ -399,6 +399,12 @@ These settings are configured in `pnpm-workspace.yaml` as well, but are document
 
 [Full reference →](./workspaces.md#configuration)
 
+* [workspace](./workspaces.md#workspace)
+  * [workspace.localResolution](./workspaces.md#workspacelocalresolution)
+  * [workspace.cycles](./workspaces.md#workspacecycles)
+  * [workspace.addToRoot](./workspaces.md#workspaceaddtoroot)
+  * [workspace.copyLocalDeps](./workspaces.md#workspacecopylocaldeps)
+  * [workspace.syncCopiedDepsAfterScripts](./workspaces.md#workspacesynccopieddepsafterscripts)
 * [linkWorkspacePackages](./workspaces.md#linkworkspacepackages)
 * [injectWorkspacePackages](./workspaces.md#injectworkspacepackages)
 * [dedupeInjectedDeps](./workspaces.md#dedupeinjecteddeps)

@@ -798,3 +798,30 @@ fn claimed_dotted_settings_are_recorded_as_explicitly_set() {
         );
     }
 }
+
+#[test]
+fn only_a_valid_flag_replaces_what_a_workspace_policy_adds() {
+    let malformed = [
+        "pacquet",
+        "--config.inject-workspace-packages=maybe",
+        "--config.ignore-workspace-root-check=maybe",
+        "install",
+    ];
+    let valid = [
+        "pacquet",
+        "--config.inject-workspace-packages=false",
+        "--config.ignore-workspace-root-check=false",
+        "install",
+    ];
+    for (args, kept) in [(malformed, true), (valid, false)] {
+        let (overrides, _) = ConfigOverrides::extract(argv(args));
+        let mut config = Config {
+            ignore_injected_markers: true,
+            warn_on_add_to_workspace_root: true,
+            ..Config::default()
+        };
+        overrides.apply(&mut config, Path::new("/workspace"));
+        assert_eq!(config.ignore_injected_markers, kept, "{args:?}");
+        assert_eq!(config.warn_on_add_to_workspace_root, kept, "{args:?}");
+    }
+}

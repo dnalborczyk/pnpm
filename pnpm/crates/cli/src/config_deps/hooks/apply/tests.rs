@@ -126,3 +126,38 @@ fn an_invalid_fetch_duration_names_fetch_in_the_error() {
         .unwrap_err();
     assert!(format!("{error}").contains("fetch"), "{error}");
 }
+
+#[test]
+fn a_hook_workspace_section_respects_individual_cli_options() {
+    let hook = json!({"workspace": {"copyLocalDeps": "always", "addToRoot": "warn"}});
+    let apply = |cli_settings: &[&str]| {
+        let mut config = Config {
+            cli_settings: cli_settings
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
+            ..Config::default()
+        };
+        super::apply_hook_delta(&mut config, &json!({}), &hook, std::path::Path::new(".")).unwrap();
+        config
+    };
+
+    let config = apply(&[]);
+    assert!(config.inject_workspace_packages);
+    assert!(!config.dedupe_injected_deps);
+    assert!(config.ignore_injected_markers);
+    assert!(config.warn_on_add_to_workspace_root);
+
+    let config = apply(&["injectWorkspacePackages"]);
+    assert!(!config.inject_workspace_packages);
+    assert!(!config.dedupe_injected_deps);
+    assert!(!config.ignore_injected_markers);
+
+    let config = apply(&["dedupeInjectedDeps"]);
+    assert!(config.inject_workspace_packages);
+    assert!(config.dedupe_injected_deps);
+
+    let config = apply(&["ignoreWorkspaceRootCheck"]);
+    assert!(!config.ignore_workspace_root_check);
+    assert!(!config.warn_on_add_to_workspace_root);
+}

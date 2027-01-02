@@ -18,7 +18,11 @@ use pnpm_lockfile::{
     Lockfile,
     ProjectSnapshot,
 };
-use pnpm_package_manifest::PackageManifest;
+use pnpm_package_manifest::{
+    PackageManifest,
+    has_injected_markers,
+    remove_injected_markers,
+};
 use pnpm_reporter::{
     Reporter,
     SilentReporter,
@@ -35,13 +39,16 @@ use std::{
     sync::Arc,
 };
 
-/// The project manifests as `packageExtensions` and the pnpmfile's
-/// `readPackage` rewrote them. An empty layer means the layer below it
-/// stands.
+/// The project manifests as `packageExtensions`, the pnpmfile's
+/// `readPackage`, and the removal of ignored `injected` markers rewrote
+/// them. An empty layer means the layer below it
+/// stands. `unmarked` holds only the manifests that had a marker, by their
+/// position in the list.
 #[derive(Default)]
 pub(crate) struct HookedManifests {
     extended: Vec<(PathBuf, PackageManifest)>,
     hooked: Vec<(PathBuf, PackageManifest)>,
+    unmarked: Vec<(usize, PackageManifest)>,
 }
 impl HookedManifests {
     // The optimistic repeat-install gate runs before this and hooks only
@@ -77,19 +84,42 @@ impl HookedManifests {
             every_project_manifest_is_pre_hooked,
         )
         .await?;
-        Ok(Self { extended, hooked })
+        let unmarked = if config.ignore_injected_markers {
+            without_injected_markers(&manifests_view(&extended_view, &hooked))
+        } else {
+            Vec::new()
+        };
+        drop(extended_view);
+        Ok(Self { extended, hooked, unmarked })
     }
 
     pub(super) fn view<'v>(
         &'v self,
         declared: &'v [(PathBuf, &'v PackageManifest)],
     ) -> std::borrow::Cow<'v, [(PathBuf, &'v PackageManifest)]> {
-        if self.hooked.is_empty() {
-            manifests_view(declared, &self.extended)
-        } else {
-            manifests_view(declared, &self.hooked)
+        let rewritten = if self.hooked.is_empty() { &self.extended } else { &self.hooked };
+        let mut view = manifests_view(declared, rewritten);
+        for (position, manifest) in &self.unmarked {
+            view.to_mut()[*position].1 = manifest;
         }
+        view
     }
+}
+
+/// The `manifests` that have `injected` markers, without them, by position.
+fn without_injected_markers(
+    manifests: &[(PathBuf, &PackageManifest)],
+) -> Vec<(usize, PackageManifest)> {
+    manifests
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, manifest))| has_injected_markers(manifest.value()))
+        .map(|(position, (_, manifest))| {
+            let mut unmarked = (*manifest).clone();
+            remove_injected_markers(unmarked.value_mut());
+            (position, unmarked)
+        })
+        .collect()
 }
 
 /// Take the dependencies that only a branch merge added, and `projects` do

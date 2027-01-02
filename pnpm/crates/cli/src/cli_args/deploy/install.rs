@@ -392,6 +392,8 @@ impl DeployArgs {
         } = &mode
         {
             deploy_config.inject_workspace_packages = true;
+            // The deploy hook marks the workspace dependencies to copy.
+            deploy_config.ignore_injected_markers = false;
             copy_link_overrides(&mut deploy_config);
             let lockfile_dir = deploy_config.lockfile_dir_for(deploy_dir).to_path_buf();
             approve_legacy_workspace_project_builds(

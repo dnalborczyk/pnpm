@@ -22,12 +22,15 @@ pub use rebase::{
     rebase_setting,
     rebase_specifier,
 };
-pub(crate) use selector::SCHEMA_DIRECTIVE_KEY;
-pub use selector::{
+pub use section_fields::{
     FETCH_FIELD_ALIASES,
     LOCKFILE_FIELD_ALIASES,
-    SettingSlot,
     VIRTUAL_STORE_FIELD_ALIASES,
+    WORKSPACE_FIELD_ALIASES,
+};
+pub(crate) use selector::SCHEMA_DIRECTIVE_KEY;
+pub use selector::{
+    SettingSlot,
     canonical_setting_name,
 };
 
@@ -57,6 +60,7 @@ mod normalize;
 mod ownership;
 mod package;
 mod rebase;
+mod section_fields;
 mod selector;
 
 /// The root-manifest key holding the include index.
@@ -126,7 +130,7 @@ pub struct Include {
 }
 
 /// The include index of a workspace, with its local sources loaded.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub struct WorkspaceIncludes {
     /// In root-mapping order.
     pub includes: Vec<Include>,

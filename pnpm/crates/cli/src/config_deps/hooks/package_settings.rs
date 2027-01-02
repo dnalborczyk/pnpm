@@ -8,6 +8,7 @@ use pnpm_config::{
     Config,
     Host,
     TrustedSettings,
+    WorkspaceSectionEffects,
     WorkspaceSettings,
 };
 use pnpm_workspace::{
@@ -113,8 +114,9 @@ fn apply_entries(
         .wrap_err("serialize the resolved settings")?;
     let mut current = input.clone();
     let overridden = environment_setting_keys()?;
-    let installed_values = entry_settings(installed)?;
-    for (key, _) in entry_settings(loaded)? {
+    let (loaded_values, loaded_effects) = entry_settings(loaded)?;
+    let (installed_values, installed_effects) = entry_settings(installed)?;
+    for (key, _) in loaded_values {
         if !installed_values.contains_key(&key) && !overridden.contains(&key) {
             current[key] = Value::Null;
         }
@@ -124,18 +126,29 @@ fn apply_entries(
             current[key] = value;
         }
     }
-    apply_hook_delta(config, &input, &current, base_dir)
+    apply_hook_delta(config, &input, &current, base_dir)?;
+    WorkspaceSectionEffects::of_flat_settings(|key| {
+        overridden.contains(key) || config.cli_settings.contains(key)
+    })
+    .over(installed_effects.replacing(loaded_effects))
+    .apply_to(config);
+    Ok(())
 }
 
-/// The settings the loaded config entries of `includes` set.
-fn entry_settings(includes: &WorkspaceIncludes) -> Result<serde_json::Map<String, Value>> {
+/// The settings the loaded config entries of `includes` set, and what their
+/// `workspace` sections decide beyond those.
+fn entry_settings(
+    includes: &WorkspaceIncludes,
+) -> Result<(serde_json::Map<String, Value>, WorkspaceSectionEffects)> {
     let mut settings = serde_json::Map::new();
+    let mut workspace_effects = WorkspaceSectionEffects::default();
     for entry in includes.package_entries.values() {
         let PackageEntry::Loaded { path, text } = entry else {
             continue;
         };
         let entry = WorkspaceSettings::read_config_dependency_package_entry::<Host>(text, path)
             .map_err(miette::Report::new)?;
+        workspace_effects = entry.workspace_effects.over(workspace_effects);
         if let Value::Object(values) = serde_json::to_value(entry).into_diagnostic()? {
             settings.extend(
                 values
@@ -144,7 +157,7 @@ fn entry_settings(includes: &WorkspaceIncludes) -> Result<serde_json::Map<String
             );
         }
     }
-    Ok(settings)
+    Ok((settings, workspace_effects))
 }
 
 /// The settings `PNPM_CONFIG_*` variables give, which a project setting does
@@ -161,3 +174,6 @@ fn environment_setting_keys() -> Result<HashSet<String>> {
         .map(|(key, _)| key)
         .collect())
 }
+
+#[cfg(test)]
+mod tests;
