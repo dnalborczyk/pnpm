@@ -24,6 +24,7 @@ use super::{
     read_workspace_document,
     registries::RegistryEntry,
     release_policies::FetchSettings,
+    scripts_section::ScriptsSettings,
     virtual_store_settings::VirtualStoreSetting,
     workspace_section::{
         WorkspaceSectionEffects,
@@ -335,6 +336,7 @@ pub struct WorkspaceSettings {
     pub fetch: Option<FetchSettings>,
     pub virtual_store: Option<VirtualStoreSetting>,
     pub workspace: Option<WorkspaceSectionSettings>,
+    pub scripts: Option<ScriptsSettings>,
     pub fetch_retries: Option<u32>,
     pub fetch_retry_factor: Option<u32>,
     pub fetch_retry_mintimeout: Option<u64>,

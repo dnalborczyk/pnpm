@@ -161,3 +161,47 @@ fn a_hook_workspace_section_respects_individual_cli_options() {
     assert!(!config.ignore_workspace_root_check);
     assert!(!config.warn_on_add_to_workspace_root);
 }
+
+#[test]
+fn a_hook_can_move_the_script_shell_into_the_scripts_section() {
+    let mut config = Config {
+        script_shell: Some("zsh".to_owned()),
+        cli_settings: ["workspaceConcurrency".to_owned()].into(),
+        workspace_concurrency: 2,
+        ..Config::default()
+    };
+    let input = json!({"scriptShell": "zsh"});
+    let hook = json!({"scripts": {"shell": "bash", "concurrency": 9, "prePost": false}});
+    super::apply_hook_delta(&mut config, &input, &hook, std::path::Path::new(".")).unwrap();
+    assert_eq!(config.script_shell.as_deref(), Some("bash"));
+    assert_eq!(config.workspace_concurrency, 2);
+    assert!(!config.enable_pre_post_scripts);
+}
+
+#[test]
+fn a_hook_cannot_drop_a_script_shell_set_on_the_command_line() {
+    let input = json!({"scriptShell": "zsh"});
+    for hook in [json!({}), json!({"scripts": {"shell": "bash"}})] {
+        let mut config = Config {
+            script_shell: Some("zsh".to_owned()),
+            cli_settings: ["scriptShell".to_owned()].into(),
+            ..Config::default()
+        };
+        super::apply_hook_delta(&mut config, &input, &hook, std::path::Path::new(".")).unwrap();
+        assert_eq!(config.script_shell.as_deref(), Some("zsh"), "{hook}");
+    }
+}
+
+#[test]
+fn a_hook_can_null_the_whole_scripts_section() {
+    let mut config = Config {
+        script_shell: Some("zsh".to_owned()),
+        enable_pre_post_scripts: false,
+        ..Config::default()
+    };
+    let hook = json!({"scripts": null, "scriptShell": "zsh"});
+    let input = json!({"scriptShell": "zsh"});
+    super::apply_hook_delta(&mut config, &input, &hook, std::path::Path::new(".")).unwrap();
+    assert!(config.enable_pre_post_scripts);
+    assert_eq!(config.script_shell, None);
+}

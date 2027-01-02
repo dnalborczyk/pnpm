@@ -11,6 +11,7 @@ use super::{
         LOCKFILE_FIELD_ALIASES,
         VIRTUAL_STORE_FIELD_ALIASES,
         WORKSPACE_FIELD_ALIASES,
+        add_scripts_slots,
         add_section_slots,
     },
 };
@@ -106,7 +107,8 @@ impl Include {
                 | "init"
                 | "fetch"
                 | "virtualStore"
-                | "workspace",
+                | "workspace"
+                | "scripts",
         ) {
             return true;
         }
@@ -191,6 +193,7 @@ pub(super) fn defined_slots(key: &str, value: &Value) -> Vec<SettingSlot> {
             add_section_slots(&mut slots, value, &VIRTUAL_STORE_FIELD_ALIASES, "type");
         }
         "workspace" => add_section_slots(&mut slots, value, &WORKSPACE_FIELD_ALIASES, ""),
+        "scripts" => add_scripts_slots(&mut slots, value),
         _ => add_option_slots(&mut slots, key, value),
     }
     slots

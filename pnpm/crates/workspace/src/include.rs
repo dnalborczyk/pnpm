@@ -25,8 +25,10 @@ pub use rebase::{
 pub use section_fields::{
     FETCH_FIELD_ALIASES,
     LOCKFILE_FIELD_ALIASES,
+    SCRIPTS_FIELD_ALIASES,
     VIRTUAL_STORE_FIELD_ALIASES,
     WORKSPACE_FIELD_ALIASES,
+    is_cleared_by_null,
 };
 pub(crate) use selector::SCHEMA_DIRECTIVE_KEY;
 pub use selector::{

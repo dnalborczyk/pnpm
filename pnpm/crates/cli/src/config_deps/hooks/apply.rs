@@ -96,7 +96,7 @@ fn expand_hook_delta(
     let workspace_effects = WorkspaceSettings::expand_grouped_settings_delta(&mut delta)
         .into_diagnostic()
         .wrap_err(
-            "invalid agePolicy, trustPolicy, lockfile, init, fetch, virtualStore, or workspace from updateConfig",
+            "invalid agePolicy, trustPolicy, lockfile, init, fetch, virtualStore, workspace, or scripts from updateConfig",
         )?;
     let cli_effects =
         WorkspaceSectionEffects::of_flat_settings(|key| config.cli_settings.contains(key));
@@ -114,11 +114,7 @@ pub(super) fn apply_hook_delta(
     let (delta, workspace_effects) = expand_hook_delta(config, config_delta(input, current))?;
     let lockfile_dir_paths_before_hook =
         lockfile_dir_paths_before_hook(config, input, current, &delta, base_dir);
-    // `config_delta` only walks keys present in the hook output, so a
-    // `scriptShell` the hook deleted (pnpm: `undefined`, no shell) leaves no
-    // trace in the delta.
-    let script_shell_deleted =
-        input.get("scriptShell").is_some() && current.get("scriptShell").is_none();
+    let script_shell_deleted = is_script_shell_deleted(config, input, current, &delta);
     if delta.as_object().is_none_or(serde_json::Map::is_empty) && !script_shell_deleted {
         return Ok(());
     }
@@ -150,6 +146,18 @@ pub(super) fn apply_hook_delta(
         node_path_refresh.apply_to(config);
     }
     Ok(())
+}
+
+/// Whether the hook deleted `scriptShell` (pnpm: `undefined`, no shell) without
+/// setting it through the `scripts` section. [`config_delta`] only walks keys
+/// present in the hook output, so the deletion leaves no trace in `delta`.
+///
+/// A shell set on the command line cannot be deleted.
+fn is_script_shell_deleted(config: &Config, input: &Value, current: &Value, delta: &Value) -> bool {
+    !is_set_on_the_command_line(config, "scriptShell")
+        && input.get("scriptShell").is_some()
+        && current.get("scriptShell").is_none()
+        && delta.get("scriptShell").is_none()
 }
 
 /// Re-anchor the paths that follow the lockfile directory. `NODE_PATH` is

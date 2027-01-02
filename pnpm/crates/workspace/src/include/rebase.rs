@@ -65,6 +65,11 @@ pub fn rebase_setting(name: &str, value: &mut Value, from_dir: &Path, to_dir: &P
                 rewrite(dir, &path);
             }
         }
+        "scripts" => {
+            if let Some(shell) = value.get_mut("shell") {
+                rewrite(shell, &|shell| rebase_script_shell(shell, from_dir, to_dir));
+            }
+        }
         "lockfile" => rebase_lockfile_section(value, from_dir, to_dir),
         name if PATH_SETTINGS.contains(&name) => rewrite(value, &path),
         _ => {}
@@ -83,12 +88,14 @@ fn rebase_lockfile_section(section: &mut Value, from_dir: &Path, to_dir: &Path) 
 }
 
 /// A `scriptShell` is a path only when it contains a separator; a bare
-/// command name is looked up on `PATH`.
+/// command name is looked up on `PATH`, so a path that rebases to a bare name
+/// gets a leading `./`.
 fn rebase_script_shell(shell: &str, from_dir: &Path, to_dir: &Path) -> Option<String> {
     shell
         .contains(['/', '\\'])
         .then(|| rebase_path(shell, from_dir, to_dir))
         .flatten()
+        .map(|path| if path.contains('/') { path } else { format!("./{path}") })
 }
 
 /// `value`, a path relative to `from_dir`, as a path relative to `to_dir`.

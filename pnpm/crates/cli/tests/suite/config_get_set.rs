@@ -79,12 +79,15 @@ fn config_set_updates_the_first_workspace_setting_after_a_utf8_bom() {
 #[test]
 fn config_set_can_choose_project_skill_directories_then_opt_out() {
     let CommandTempCwd { root, workspace, .. } = CommandTempCwd::init();
+    let config_home = root.path().join("xdg-config");
     for dirs in [r#"[".agents/skills"]"#, "[]"] {
         pnpm_in(&workspace)
+            .with_env("XDG_CONFIG_HOME", &config_home)
             .with_args(["config", "set", "--location=project", "--json", "skills.dirs", dirs])
             .assert()
             .success();
         let output = pnpm_in(&workspace)
+            .with_env("XDG_CONFIG_HOME", &config_home)
             .with_args(["config", "get", "skills.dirs", "--json"])
             .assert()
             .success();
@@ -1498,5 +1501,146 @@ fn the_whole_workspace_section_agrees_with_its_fields() {
     assert!(section.get("copyLocalDeps").is_none(), "{section}");
     assert_eq!(get("workspace.localResolution.mode"), "explicit");
     assert_eq!(get("workspace.localResolution.transitive"), false);
+    drop(root);
+}
+
+#[test]
+fn scripts_fields_apply_and_guard_their_flat_settings() {
+    let CommandTempCwd { root, workspace, .. } = CommandTempCwd::init();
+    let path = workspace.join("pnpm-workspace.yaml");
+    let run = |args: &[&str]| {
+        pnpm_in(&workspace)
+            .with_args(["config"])
+            .with_args(args)
+            .output()
+            .unwrap()
+    };
+    for (key, value) in [
+        ("scripts.concurrency", "3"),
+        ("scripts.prePost", "false"),
+        ("scripts.shell", "bash"),
+        ("scripts.verifyDeps", "false"),
+    ] {
+        let set = run(&["set", "--location=project", key, value]);
+        assert!(set.status.success(), "{set:?}");
+    }
+    assert!(
+        !run(&["set", "--location=project", "scripts.concurrency", "many"])
+            .status
+            .success(),
+    );
+    for (key, expected) in [
+        ("workspaceConcurrency", "3\n"),
+        ("scripts.concurrency", "3\n"),
+        ("scripts.prePost", "false\n"),
+        ("scriptShell", "bash\n"),
+        ("scripts.verifyDeps", "false\n"),
+        ("scripts.nodeOptions", "undefined\n"),
+    ] {
+        assert_eq!(String::from_utf8_lossy(&run(&["get", key]).stdout), expected, "{key}");
+    }
+    let section: serde_json::Value =
+        serde_json::from_slice(&run(&["get", "scripts"]).stdout).unwrap();
+    assert_eq!(
+        section,
+        serde_json::json!({"concurrency": 3, "prePost": false, "shell": "bash", "verifyDeps": false}),
+    );
+
+    for text in ["scripts:\n  shell: bash\n", "scripts:\n  shell: null\n"] {
+        fs::write(&path, text).unwrap();
+        let refused = run(&["set", "--location=project", "scriptShell", "zsh"]);
+        assert!(!refused.status.success(), "{text}");
+        assert!(String::from_utf8_lossy(&refused.stderr).contains("scripts.shell"), "{refused:?}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+    }
+    drop(root);
+}
+
+#[test]
+fn the_global_config_refuses_project_only_scripts_fields() {
+    let CommandTempCwd { root, workspace, .. } = CommandTempCwd::init();
+    let config_home = root.path().join("xdg-config");
+    let set = |args: &[&str]| {
+        pnpm_in(&workspace)
+            .with_env("XDG_CONFIG_HOME", &config_home)
+            .with_args(["config", "set", "-g"])
+            .with_args(args)
+            .output()
+            .unwrap()
+    };
+    for args in [
+        &["scripts.concurrency", "3"][..],
+        &["scripts.prePost", "false"],
+        &["--json", "scripts.required", r#"["build"]"#],
+        &["--json", "scripts", r#"{"shell":"bash","required":["build"]}"#],
+    ] {
+        let refused = set(args);
+        assert!(!refused.status.success(), "{args:?}");
+        assert!(String::from_utf8_lossy(&refused.stderr).contains("scripts."), "{refused:?}");
+    }
+    let accepted = set(&["scripts.shell", "bash"]);
+    assert!(accepted.status.success(), "{accepted:?}");
+    let text = fs::read_to_string(config_home.join("pnpm/config.yaml")).unwrap();
+    assert_eq!(text, "scripts:\n  shell: bash\n");
+    drop(root);
+}
+
+#[test]
+fn a_null_scripts_field_hides_the_inherited_value_from_config_get() {
+    let CommandTempCwd { root, workspace, .. } = CommandTempCwd::init();
+    let config_home = root.path().join("xdg-config");
+    fs::create_dir_all(config_home.join("pnpm")).unwrap();
+    fs::write(config_home.join("pnpm/config.yaml"), "scriptShell: bash\nnodeOptions: --flat\n")
+        .unwrap();
+    fs::write(
+        workspace.join("pnpm-workspace.yaml"),
+        "scripts:\n  shell: null\n  nodeOptions: null\n",
+    )
+    .unwrap();
+    for key in ["scripts.shell", "scriptShell", "scripts.nodeOptions", "scripts"] {
+        pnpm_in(&workspace)
+            .with_env("XDG_CONFIG_HOME", &config_home)
+            .with_args(["config", "get", key])
+            .assert()
+            .success()
+            .stdout("undefined\n");
+    }
+    drop(root);
+}
+
+#[test]
+fn a_placeholder_field_name_guards_the_flat_setting_it_expands_to() {
+    let CommandTempCwd { root, workspace, .. } = CommandTempCwd::init();
+    let path = workspace.join("pnpm-workspace.yaml");
+    let run = |field: &str, args: &[&str]| {
+        pnpm_in(&workspace)
+            .with_env("FIELD", field)
+            .with_args(["config", "--location=project"])
+            .with_args(args)
+            .output()
+            .unwrap()
+    };
+    for (section, field, key, value) in [
+        ("scripts: {'${FIELD}': bash}", "shell", "scriptShell", "zsh"),
+        ("scripts: {'${FIELD}': null}", "shell", "scriptShell", "zsh"),
+        ("workspace: {'${FIELD}': error}", "cycles", "ignoreWorkspaceCycles", "true"),
+        ("virtualStore: {'${FIELD}': a}", "dir", "virtualStoreDir", "b"),
+        ("fetch: {'${FIELD}': {max: 1}}", "retries", "fetchRetries", "2"),
+        ("lockfile: {perBranch: {'${FIELD}': true}}", "merge", "mergeGitBranchLockfiles", "false"),
+    ] {
+        let text = format!("{section}\n");
+        fs::write(&path, &text).unwrap();
+        let refused = run(field, &["set", key, value]);
+        assert!(!refused.status.success(), "{section}");
+        assert!(String::from_utf8_lossy(&refused.stderr).contains("${FIELD}"), "{refused:?}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+    }
+
+    fs::write(&path, "scripts: {'${FIELD}': bash}\n").unwrap();
+    let set = run("shell", &["set", "workspaceConcurrency", "3"]);
+    assert!(set.status.success(), "{set:?}");
+    for (key, expected) in [("scriptShell", "bash\n"), ("workspaceConcurrency", "3\n")] {
+        assert_eq!(String::from_utf8_lossy(&run("shell", &["get", key]).stdout), expected, "{key}");
+    }
     drop(root);
 }

@@ -337,11 +337,26 @@ fn insert_set_fields(
     }
 }
 
+/// Drop the inherited values that an explicit `null` in `settings` clears.
+fn remove_cleared_settings(
+    target: &mut serde_json::Map<String, serde_json::Value>,
+    settings: &WorkspaceSettings,
+) {
+    for (key, value) in
+        [("scriptShell", &settings.script_shell), ("nodeOptions", &settings.node_options)]
+    {
+        if matches!(value, Some(None)) {
+            target.remove(key);
+        }
+    }
+}
+
 fn collect_explicit_settings(
     target: &mut serde_json::Map<String, serde_json::Value>,
     settings: &WorkspaceSettings,
 ) {
     insert_set_fields(target, settings);
+    remove_cleared_settings(target, settings);
     settings.mirror_map_policies(target);
     if let Some(cleanup) = settings.trust_policy_exclude_prune {
         use pnpm_workspace::map_settings::UnusedEntryPolicy;

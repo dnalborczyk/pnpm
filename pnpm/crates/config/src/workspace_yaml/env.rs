@@ -202,6 +202,17 @@ impl WorkspaceSettings {
         substitute_optional_string::<Sys>(&mut self.patches_dir, unresolved);
         substitute_optional_string::<Sys>(&mut self.cache_dir, unresolved);
         substitute_optional_string::<Sys>(&mut self.local_address, unresolved);
+        if let Some(section) = &mut self.scripts {
+            // An overridden flat setting must not fail the load over its placeholders.
+            if section.shell.is_some() {
+                self.script_shell = None;
+            }
+            if section.node_options.is_some() {
+                self.node_options = None;
+            }
+            substitute_optional_inner_string::<Sys>(&mut section.shell, unresolved);
+            substitute_optional_inner_string::<Sys>(&mut section.node_options, unresolved);
+        }
         substitute_optional_inner_string::<Sys>(&mut self.script_shell, unresolved);
         substitute_optional_inner_string::<Sys>(&mut self.node_options, unresolved);
     }

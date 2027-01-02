@@ -59,6 +59,7 @@ impl WorkspaceSettings {
         Self::expand_virtual_store_delta(map)?;
         let workspace_effects = Self::expand_workspace_section_delta(map)?;
         Self::expand_lockfile_delta(map)?;
+        Self::expand_scripts_delta(map)?;
         Self::expand_init_delta(map)?;
         Ok(workspace_effects)
     }
@@ -68,6 +69,7 @@ impl WorkspaceSettings {
         self.flatten_virtual_store();
         self.flatten_workspace_section();
         self.flatten_lockfile();
+        self.flatten_scripts();
         self.flatten_init();
     }
 

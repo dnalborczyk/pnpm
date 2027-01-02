@@ -504,6 +504,7 @@ mod apply;
 mod init_section;
 mod lockfile_section;
 mod release_policies;
+mod scripts_section;
 mod virtual_store_settings;
 mod workspace_section;
 

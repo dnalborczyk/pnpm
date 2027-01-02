@@ -36,6 +36,49 @@ pub const WORKSPACE_FIELD_ALIASES: [(&[&str], &str); 8] = [
     (&["syncCopiedDepsAfterScripts"], "syncInjectedDepsAfterScripts"),
 ];
 
+/// The path of each field in the `scripts` section, with the flat setting it
+/// groups.
+pub const SCRIPTS_FIELD_ALIASES: [(&[&str], &str); 7] = [
+    (&["concurrency"], "workspaceConcurrency"),
+    (&["required"], "requiredScripts"),
+    (&["prePost"], "enablePrePostScripts"),
+    (&["shell"], "scriptShell"),
+    (&["shellEmulator"], "shellEmulator"),
+    (&["nodeOptions"], "nodeOptions"),
+    (&["verifyDeps"], "verifyDepsBeforeRun"),
+];
+
+/// Whether an explicit `null` clears an inherited value of the flat setting
+/// `name`, one that [`SCRIPTS_FIELD_ALIASES`] groups. A `null` for any other
+/// field of that section is the same as leaving it out.
+#[must_use]
+pub fn is_cleared_by_null(name: &str) -> bool {
+    matches!(name, "scriptShell" | "nodeOptions")
+}
+
+pub(super) fn add_scripts_slots(slots: &mut Vec<SettingSlot>, section: &Value) {
+    for (path, alias) in SCRIPTS_FIELD_ALIASES {
+        if is_cleared_by_null(alias) && may_hold_key(section, path[0])
+            || defines_nested_field(section, path, "")
+        {
+            slots.push(SettingSlot::Setting(alias.to_owned()));
+        }
+    }
+}
+
+/// Whether the section has `field`, or a `${VAR}` key that can expand to it,
+/// with any value, null included.
+fn may_hold_key(section: &Value, field: &str) -> bool {
+    section
+        .as_mapping()
+        .is_some_and(|fields| {
+            fields
+                .keys()
+                .filter_map(Value::as_str)
+                .any(|key| key == field || key.contains("${"))
+        })
+}
+
 /// Adds the flat setting of each field the section defines. A scalar in the
 /// place of a mapping stands for `scalar_field`.
 pub(super) fn add_section_slots(

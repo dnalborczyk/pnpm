@@ -13,6 +13,7 @@ const UNREPORTED_SETTINGS: &[&str] = &[
     "fetch",
     "virtualStore",
     "workspace",
+    "scripts",
     "registries",
     "namedRegistries",
     "catalog",
@@ -91,6 +92,7 @@ mod readable_settings;
 
 mod no_proxy;
 
+mod scripts_section;
 mod side_effects_cache_exclude;
 mod side_effects_cache_key;
 mod virtual_store_section;

@@ -14,6 +14,7 @@ use crate::{
     naming_cases::to_camel_case,
 };
 use pnpm_workspace::{
+    SCRIPTS_FIELD_ALIASES,
     VIRTUAL_STORE_FIELD_ALIASES,
     WORKSPACE_FIELD_ALIASES,
 };
@@ -291,6 +292,7 @@ impl WorkspaceSettings {
     {
         let aliases = match key {
             "virtualStore" => VIRTUAL_STORE_FIELD_ALIASES.as_slice(),
+            "scripts" => SCRIPTS_FIELD_ALIASES.as_slice(),
             "workspace" => WORKSPACE_FIELD_ALIASES.as_slice(),
             _ => {
                 return reset_workspace_setting(config, defaults, key)
